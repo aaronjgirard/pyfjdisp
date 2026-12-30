@@ -1,0 +1,16 @@
+{
+  "title": "pyfjdisp: tensor frequency-Bessel dispersion panels on a scattered receiver cloud",
+  "upload_type": "software",
+  "description": "Phase-velocity dispersion panels of ambient-noise cross-correlation tensors on the receiver positions of an irregular array: the frequency-Bessel adjoint, damped least squares and a group-sparse Cauchy IRLS, polarization steering into Rayleigh and Love products, and the alias and aperture limits of the array. A Python port of the Madagascar program sffjdisp v0.4.3 by J. Shragge.",
+  "creators": [
+    {"name": "Shragge, Jeffrey", "affiliation": "Center for Wave Phenomena, Colorado School of Mines"},
+    {"name": "Girard, Aaron J.", "affiliation": "Center for Wave Phenomena, Colorado School of Mines"}
+  ],
+  "license": "MIT",
+  "keywords": ["seismology", "surface waves", "dispersion", "ambient noise", "seismic interferometry"],
+  "related_identifiers": [
+    {"identifier": "10.1190/1.1443845", "relation": "references", "scheme": "doi"},
+    {"identifier": "10.1190/1.1543224", "relation": "references", "scheme": "doi"},
+    {"identifier": "10.1029/2018JB016595", "relation": "references", "scheme": "doi"}
+  ]
+}

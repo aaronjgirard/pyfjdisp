@@ -1,0 +1,3 @@
+include CITATION.cff CHANGELOG.md docs/quickstart.png docs/pypi.md
+recursive-include tests *.py *.npz
+recursive-include examples *.py

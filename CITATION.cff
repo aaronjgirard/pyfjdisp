@@ -1,0 +1,86 @@
+cff-version: 1.2.0
+message: >-
+  If you use pyfjdisp, please cite the software as below, and the papers in
+  the references for the steps you use.
+title: "pyfjdisp: tensor frequency-Bessel dispersion panels on a scattered receiver cloud"
+type: software
+authors:
+  - family-names: Shragge
+    given-names: Jeffrey
+    affiliation: "Center for Wave Phenomena, Colorado School of Mines"
+  - family-names: Girard
+    given-names: Aaron J.
+    affiliation: "Center for Wave Phenomena, Colorado School of Mines"
+license: MIT
+version: "0.1.0"
+repository-code: "https://github.com/aaronjgirard/pyfjdisp"
+keywords:
+  - seismology
+  - surface waves
+  - dispersion
+  - ambient noise
+  - seismic interferometry
+abstract: >-
+  Phase-velocity dispersion panels of ambient-noise cross-correlation
+  tensors on the receiver positions of an irregular array: the
+  frequency-Bessel adjoint, damped least squares and a group-sparse Cauchy
+  IRLS, polarization steering into Rayleigh and Love products, and the alias
+  and aperture limits of the array. A Python port of the Madagascar program
+  sffjdisp v0.4.3 by J. Shragge.
+references:
+  - type: article
+    authors:
+      - family-names: Aki
+        given-names: Keiiti
+    title: "Space and time spectra of stationary stochastic waves, with special reference to microtremors"
+    journal: "Bulletin of the Earthquake Research Institute"
+    volume: 35
+    start: 415
+    end: 456
+    year: 1957
+  - type: article
+    authors:
+      - family-names: Sacchi
+        given-names: Mauricio D.
+      - family-names: Ulrych
+        given-names: Tadeusz J.
+    title: "High-resolution velocity gathers and offset space reconstruction"
+    journal: "Geophysics"
+    volume: 60
+    issue: 4
+    start: 1169
+    end: 1177
+    year: 1995
+    doi: 10.1190/1.1443845
+  - type: article
+    authors:
+      - family-names: Trad
+        given-names: Daniel
+      - family-names: Ulrych
+        given-names: Tadeusz
+      - family-names: Sacchi
+        given-names: Mauricio
+    title: "Latest views of the sparse Radon transform"
+    journal: "Geophysics"
+    volume: 68
+    issue: 1
+    start: 386
+    end: 399
+    year: 2003
+    doi: 10.1190/1.1543224
+  - type: article
+    authors:
+      - family-names: Wang
+        given-names: Jiannan
+      - family-names: Wu
+        given-names: Gaoxiong
+      - family-names: Chen
+        given-names: Xiaofei
+    title: "Frequency-Bessel transform method for effective imaging of higher-mode Rayleigh dispersion curves from ambient seismic noise data"
+    journal: "Journal of Geophysical Research: Solid Earth"
+    volume: 124
+    issue: 4
+    start: 3708
+    end: 3723
+    year: 2019
+    doi: 10.1029/2018JB016595
