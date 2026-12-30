@@ -13,6 +13,11 @@ authors:
     affiliation: "Center for Wave Phenomena, Colorado School of Mines"
 license: MIT
 version: "0.1.0"
+doi: 10.5281/zenodo.25774644
+identifiers:
+  - type: doi
+    value: 10.5281/zenodo.25774643
+    description: all versions
 repository-code: "https://github.com/aaronjgirard/pyfjdisp"
 keywords:
   - seismology

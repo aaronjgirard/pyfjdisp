@@ -1,6 +1,6 @@
 # pyfjdisp
 
-Updated 2026-12-29 18:14 MST
+Updated 2026-12-29 18:31 MST
 
 Tensor frequency-Bessel dispersion panels on a scattered receiver cloud, in Python.
 
@@ -235,8 +235,9 @@ masters timed, scaled to 144).
 
 ## How to cite
 
-Cite the software, and the papers below for the steps you use. A DOI will be
-added with the first public release.
+Cite the software, and the papers below for the steps you use. Version 0.1.0
+is archived at https://doi.org/10.5281/zenodo.25774644; the DOI of all
+versions is https://doi.org/10.5281/zenodo.25774643.
 
 ```bibtex
 @software{pyfjdisp,
@@ -244,6 +245,7 @@ added with the first public release.
   title   = {pyfjdisp: tensor frequency-{B}essel dispersion panels on a scattered receiver cloud},
   year    = {2026},
   version = {0.1.0},
+  doi     = {10.5281/zenodo.25774644},
   url     = {https://github.com/aaronjgirard/pyfjdisp}
 }
 ```
