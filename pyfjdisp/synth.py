@@ -71,7 +71,7 @@ def modes(f, sc0_fhi=0.60, fscale=1.0, cscale=1.0):
 
 
 def tensor(pos, master, dt=0.06, tmax=90.0, nfft=4096, names=None, comps='PZRT', side='sym',
-           noise=0.0, eps2=0.0, phi2=0.0, seed=0, **mode_args):
+           noise=0.0, eps2=0.0, phi2=0.0, seed=0, order='zero', **mode_args):
     '''
     Cross-correlation tensor of one master on a receiver cloud, from modes
     of known velocity and polarization:
@@ -80,6 +80,11 @@ def tensor(pos, master, dt=0.06, tmax=90.0, nfft=4096, names=None, comps='PZRT',
 
     K is J0 for a two-sided record (side sym) and H0^(2) for a causal one
     (lags t < 0 zero), and c_n(f, az) = c_n(f) (1 + eps2 cos 2(az - phi2)).
+
+    With order tensor (side sym) the record is that of a diffuse field in a
+    layered medium instead: the kernel of a pair has the order of its count
+    of horizontal components, and each horizontal polarization is on RR and
+    TT both, as solve.tensor_orders writes it.
 
     Args:
         pos     (array): (nr, 2) receiver positions, x east and y north [m]
@@ -94,6 +99,8 @@ def tensor(pos, master, dt=0.06, tmax=90.0, nfft=4096, names=None, comps='PZRT',
         eps2    (float): two-theta anisotropy as a fraction of velocity
         phi2    (float): fast azimuth [deg], clockwise from north
         seed    (int)  : seed of the noise, drawn as make_synth_tensor.py draws it
+        order   (str)  : zero (one kernel for every pair, the synthetic of sffjdisp)
+                         or tensor (the kernels of a diffuse field)
         **mode_args    : passed to modes() (sc0_fhi, fscale, cscale)
 
     Returns:
@@ -103,6 +110,8 @@ def tensor(pos, master, dt=0.06, tmax=90.0, nfft=4096, names=None, comps='PZRT',
     '''
     if side not in ('sym', 'causal'):
         raise ValueError(f'side={side} is not sym or causal')
+    if order not in ('zero', 'tensor') or (order == 'tensor' and side != 'sym'):
+        raise ValueError(f'order={order} is not zero or tensor, or is tensor without side=sym')
     pos   = np.asarray(pos, dtype=float)
     dx    = pos - pos[master]
     r     = np.maximum(np.hypot(*dx.T), 1.0)
@@ -114,21 +123,38 @@ def tensor(pos, master, dt=0.06, tmax=90.0, nfft=4096, names=None, comps='PZRT',
     lag   = np.arange(-nl, nl + 1) % nfft
     aniso = 1.0 + eps2 * np.cos(2.0 * (az[:, None] - np.deg2rad(phi2)))
 
-    ## amplitude times kernel of every mode, (nmode, nr, nf)
-    ak    = np.array([m['amp'] * kernel(np.maximum(2.0 * np.pi * f * r[:, None] / (m['c'] * aniso), 1e-6), side=side)
-                      for m in used])
+    ## amplitude times kernel of every mode, (nmode, nr, nf), for each order in use
+    ak    = [np.array([m['amp'] * kernel(np.maximum(2.0 * np.pi * f * r[:, None] / (m['c'] * aniso), 1e-6),
+                                         side=side, order=n) for m in used])
+             for n in range(3 if order == 'tensor' else 1)]
+
+    def pair(a, b):
+        '''Spectrum of receiver component a against master component b, (nr, nf).'''
+        e, g = np.array([m['pol'][a] for m in used]), np.array([m['pol'][b] for m in used])
+        if order == 'zero':
+            return np.tensordot(e * g.conj(), ak[0], axes=1)
+        nh = (a > 1) + (b > 1)
+        if nh < 2:
+            return np.tensordot(e * g.conj(), ak[nh], axes=1)
+        ## two horizontal components: in line (K0 + K2) / 2 and across (K0 - K2) / 2
+        o, h = np.array([m['pol'][5 - a] for m in used]), np.array([m['pol'][5 - b] for m in used])
+        sign = 1.0 if a == b else -1.0
+        return (np.tensordot(e * g.conj(), 0.5 * (ak[0] + ak[2]), axes=1)
+                + sign * np.tensordot(o * h.conj(), 0.5 * (ak[0] - ak[2]), axes=1))
+
     data  = np.zeros((len(slot), len(slot), 1, len(pos), lag.size), dtype=np.float32)
+    shape = ak[0].shape[1:]
 
     ## the noise stream of make_synth_tensor.py: sixteen real blocks, then sixteen imaginary
     re, im = np.random.default_rng(seed), np.random.default_rng(seed)
     for _ in range(16 * (noise > 0)):
-        im.standard_normal(ak.shape[1:])
+        im.standard_normal(shape)
     for b, a in np.ndindex(4, 4):
         if noise > 0:
-            rand = noise * (re.standard_normal(ak.shape[1:]) + 1j * im.standard_normal(ak.shape[1:])) / np.sqrt(2.0)
+            rand = noise * (re.standard_normal(shape) + 1j * im.standard_normal(shape)) / np.sqrt(2.0)
         if b not in slot or a not in slot:
             continue
-        spec         = np.tensordot(np.array([m['pol'][a] * np.conj(m['pol'][b]) for m in used]), ak, axes=1)
+        spec         = pair(a, b)
         spec[master] = 0.0
         if noise > 0:
             spec = spec + rand

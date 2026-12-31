@@ -1,8 +1,28 @@
 # pyfjdisp changelog
 
-Updated 2026-12-29 18:14 MST
+Updated 2026-12-31 09:16 MST
 
 Newest first.
+
+## Unreleased (2026-12-31 09:16 MST)
+
+- `order='tensor'` in `pyfjdisp.panels`: each component pair is solved with
+  the kernel that a layered medium under even illumination gives it,
+  $K_n = (-i)^n J_n$ with $n$ the count of horizontal components of the pair
+  (Haney et al., 2012), and RR and TT as their sum and difference, so that
+  the RR panel holds the Rayleigh part of the horizontals and the TT panel
+  the Love part. For two-sided records (`side='sym'`). The default,
+  `order='zero'`, is the one kernel of `sffjdisp`, and its panels are
+  unchanged to the last bit.
+- `pyfjdisp.solve`: `kernel` and `operator` take an order; `tensor_orders`
+  and `rotate_pair`; `adjoint`, `unit_columns` and `irls` take one operator
+  per class of components (`which`), the IRLS still sharing its weights
+  between them.
+- `pyfjdisp.synth.tensor(order='tensor')`: the record of a diffuse field, in
+  which ZR is even in lag and equal to minus RZ.
+- Tests: 31 added (300). On that record one kernel displaces the ZR ridge
+  by a median of 8 percent and reads no ellipticity; `order='tensor'` holds
+  it within 2 percent and recovers the ellipticity with its sign.
 
 ## 0.1.0 (2026-12-29 18:14 MST)
 

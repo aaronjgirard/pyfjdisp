@@ -2,7 +2,8 @@
 The driver on manufactured tensors. The classes are the gates of the
 verification suite of sffjdisp v0.4.3 (verify/*_check.py), leg for leg at
 their tolerances: bias (B), steer (P), space (S), side (D), aniso (N) and
-amodel (M). The rest covers the options and the inputs a run can meet.
+amodel (M). The rest covers the options and the inputs a run can meet, and
+the kernels of order tensor on the record of a diffuse field.
 '''
 import warnings
 
@@ -586,6 +587,114 @@ def test_irls_finds_the_water_mode_in_the_search_window_with_pressure_only(marin
 ## ---------------------------------------------------------------------------
 ## inputs a run can meet
 ## ---------------------------------------------------------------------------
+## ---------------------------------------------------------------------------
+## order tensor: a kernel for each component pair, on the record of a diffuse field
+## ---------------------------------------------------------------------------
+DIFF = dict(fmin=0.2, fmax=0.5, fstep=4, vmin=300, vmax=1800, dv=10, norm='none', comps='ZRT')
+
+
+@pytest.fixture(scope='module')
+def diffuse():
+    '''A Scholte mode and Love as a diffuse field records them, by one kernel and by the kernel of each pair.'''
+    syn = gate0(names=['Sc0', 'Love'], comps='ZRT', order='tensor')
+    out = dict(syn, pol={m['name']: m['pol'] for m in synth.modes(syn['truth']['f'])})
+    for method in ('adj', 'irls'):
+        for order in ('zero', 'tensor'):
+            out[method, order] = pyfjdisp.panels(syn['data'], syn['pos'], **syn['run'], **DIFF, method=method, order=order)
+    return out
+
+
+def curve_bias(img, res, truth, mode, window=(0.6, 1.5)):
+    '''|peak / truth - 1| of a panel at every frequency of a result.'''
+    return np.array([abs(peak_ratio(img, res.vel, res.freq, truth, mode, f0, window) - 1.0) for f0 in res.freq])
+
+
+def test_diffuse_record_has_radial_against_vertical_even_in_lag_and_odd_in_the_swap(diffuse):
+    zr, rz = diffuse['data'][0, 1, 0], diffuse['data'][1, 0, 0]
+    assert np.abs(zr - zr[:, ::-1]).max() < 1e-6 * np.abs(zr).max()
+    assert np.array_equal(zr, -rz)
+
+
+@pytest.mark.parametrize('method', ['adj', 'irls'])
+def test_vertical_radial_panel_is_biased_by_one_kernel_and_not_by_its_own(diffuse, method):
+    zero, tens = diffuse[method, 'zero'], diffuse[method, 'tensor']
+    assert np.median(curve_bias(zero.panel[0, 0, 1, 0], zero, diffuse['truth'], 'Sc0')) > 3e-2
+    assert curve_bias(tens.panel[0, 0, 1, 0], tens, diffuse['truth'], 'Sc0').max() <= 2e-2
+    assert curve_bias(tens.panel[0, 1, 0, 0], tens, diffuse['truth'], 'Sc0').max() <= 2e-2
+
+
+@pytest.mark.parametrize('method', ['adj', 'irls'])
+def test_steering_products_follow_both_modes_under_the_tensor_kernels(diffuse, method):
+    res = diffuse[method, 'tensor']
+    assert curve_bias(res.ss[0, 0], res, diffuse['truth'], 'Sc0').max() <= 2e-2
+    assert curve_bias(res.ll[0, 0], res, diffuse['truth'], 'Love', (0.7, 1.4)).max() <= 3e-2
+
+
+@pytest.mark.parametrize('method', ['adj', 'irls'])
+def test_ellipticity_is_recovered_by_the_tensor_kernels_and_lost_by_one(diffuse, method):
+    want = diffuse['pol']['Sc0'][2] / diffuse['pol']['Sc0'][1]          # R over Z: 0.7i
+    got  = pol_ratio(diffuse[method, 'tensor'], diffuse['truth'], 'Sc0', 1)[:, 2]
+    lost = pol_ratio(diffuse[method, 'zero'], diffuse['truth'], 'Sc0', 1)[:, 2]
+    assert np.abs(got - want).max() < 0.05
+    assert abs(lost.mean()) < 0.2
+    jf, jc = on_curve(diffuse[method, 'tensor'], diffuse['truth'], 'Sc0')
+    assert diffuse[method, 'tensor'].coh[0, 0, jf, jc].min() > 0.9
+
+
+def test_sense_of_the_ellipse_is_the_sign_of_the_quadrature():
+    ## Sc1 of the synthetic turns the other way: R over Z is -0.4i
+    syn = gate0(names=['Sc1'], comps='ZRT', order='tensor')
+    res = pyfjdisp.panels(syn['data'], syn['pos'], **syn['run'], **dict(DIFF, fmin=0.3, fmax=0.6, vmax=3000),
+                          method='adj', order='tensor')
+    got = pol_ratio(res, syn['truth'], 'Sc1', 1)[:, 2]
+    assert np.abs(got + 0.4j).max() < 0.05
+
+
+def test_love_leaves_the_radial_panel_and_the_fundamental_the_transverse_one(diffuse):
+    ## under the IRLS, where the level off a ridge is not the side lobe of the other one
+    level = {}
+    for order in ('zero', 'tensor'):
+        res        = diffuse['irls', order]
+        jf, js     = on_curve(res, diffuse['truth'], 'Sc0')
+        _, jl      = on_curve(res, diffuse['truth'], 'Love')
+        rr, tt     = res.panel[0, 1, 1, 0], res.panel[0, 2, 2, 0]
+        level[order] = np.median(rr[jf, jl] / tt[jf, jl]), np.median(tt[jf, js] / rr[jf, js])
+    assert level['tensor'][0] < 0.02 and level['tensor'][0] < 0.5 * level['zero'][0]
+    assert level['tensor'][1] < 0.05 and level['tensor'][1] < 0.7 * level['zero'][1]
+
+
+def test_tensor_kernels_leave_a_vertical_component_as_it_is(diffuse):
+    zz   = diffuse['data'][:1, :1]
+    args = dict(diffuse['run'], **dict(DIFF, comps='Z'), method='adj')
+    assert np.array_equal(pyfjdisp.panels(zz, diffuse['pos'], **args, order='tensor').panel,
+                          pyfjdisp.panels(zz, diffuse['pos'], **args).panel)
+
+
+def test_radial_without_transverse_takes_the_in_line_kernel():
+    syn  = gate0(names=['Sc0'], comps='ZR', order='tensor')
+    args = dict(syn['run'], **dict(DIFF, comps='ZR'), method='adj')
+    res  = pyfjdisp.panels(syn['data'], syn['pos'], **args, order='tensor')
+    assert curve_bias(res.panel[0, 1, 1, 0], res, syn['truth'], 'Sc0').max() <= 2e-2
+    assert curve_bias(res.ss[0, 0], res, syn['truth'], 'Sc0').max() <= 2e-2
+
+
+def test_order_is_recorded_and_tensor_needs_both_lags(diffuse):
+    assert diffuse['adj', 'tensor'].meta['order'] == 'tensor' and diffuse['adj', 'zero'].meta['order'] == 'zero'
+    with pytest.raises(ValueError, match='side=sym'):
+        pyfjdisp.panels(diffuse['data'], diffuse['pos'], **diffuse['run'], **DIFF, side='causal', order='tensor')
+    with pytest.raises(ValueError, match='order'):
+        pyfjdisp.panels(diffuse['data'], diffuse['pos'], **diffuse['run'], **DIFF, order='one')
+
+
+def test_diffuse_synthetic_is_two_sided_and_keeps_the_vertical_component():
+    pos = synth.lattice(nlines=3, nsta=4)
+    with pytest.raises(ValueError, match='order'):
+        synth.tensor(pos, 0, side='causal', order='tensor')
+    one  = synth.tensor(pos, 5, tmax=20.0, nfft=1024, comps='ZRT')[0]
+    many = synth.tensor(pos, 5, tmax=20.0, nfft=1024, comps='ZRT', order='tensor')[0]
+    assert np.array_equal(one[0, 0], many[0, 0]) and not np.allclose(one[1, 1], many[1, 1])
+
+
 def test_cholesky_failure_names_frequency(small):
     with pytest.raises(np.linalg.LinAlgError, match=r'master 30, 0\.\d+ Hz.*sig_frac'):
         pyfjdisp.panels(small['data'], small['pos'], **small['run'], **dict(SMALL, dv=2), sig_frac=1e-9, lam_frac=1e-12)

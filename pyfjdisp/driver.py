@@ -11,6 +11,11 @@ kernel, B the azimuth basis, c_k the trial phase velocities. The panel is
 |m| by the unit-column adjoint or by the group-sparse Cauchy IRLS, in which
 one weight per velocity is shared by every component so that the phases
 between components are kept for the polarization steering.
+
+With order tensor (not in sffjdisp) the kernel of a component pair has the
+order that a layered medium under even illumination gives it, K_n = (-i)^n
+J_n with n the count of its horizontal components, and RR and TT are solved
+as their sum and difference; see solve.tensor_orders.
 '''
 import json
 import time
@@ -23,7 +28,7 @@ import numpy as np
 from . import __version__, solve
 from . import geometry as geo
 
-CHOICES = dict(kernel=solve.KERNELS, side=solve.SIDES, method=('adj', 'irls'),
+CHOICES = dict(kernel=solve.KERNELS, side=solve.SIDES, order=solve.ORDERS, method=('adj', 'irls'),
                azim=('none', 'sector', 'joint', 'fourier'), norm=('col', 'glob', 'none'),
                space=('auto', 'model', 'data'), amap=('master', 'array'))
 DEFAULT_COMPS = {1: 'Z', 2: 'ZR', 3: 'ZRT', 4: 'PZRT'}
@@ -151,7 +156,7 @@ def panels(data, pos, dt, t0=None, masters=None, comps=None,
            amodel=False, amargin=1.0, unitcol=True, norm='col', cnorm=0.0,
            rmin=1.0, rmax=0.0, dedup=True, dtol=1.0, wts=None,
            taper=10.0, nfft=0, lobe_frac=0.3, naz=360, amap='master',
-           workers=1, verb=False):
+           workers=1, verb=False, order='zero'):
     '''
     Tensor frequency-Bessel dispersion panels of every master (ports main of
     Mfjdisp.cu, and fj_reconstruct of the core in one line).
@@ -211,12 +216,21 @@ def panels(data, pos, dt, t0=None, masters=None, comps=None,
                              from every receiver)
         workers     (int)  : masters run on this many threads
         verb        (bool) : print a line per master
+        order       (str)  : zero (the kernel of order 0 for every component pair, as
+                             sffjdisp) or tensor (the order a layered medium gives each
+                             pair: 0 for ZZ, 1 for a pair of Z or P with R or T, RR and
+                             TT solved as their sum, of order 0, and their difference,
+                             of order 2; side sym only). With tensor the RR panel holds
+                             the in-line horizontal part (Rayleigh) and the TT panel the
+                             transverse part (Love), and M_RZ of a Rayleigh wave is
+                             conj(M_ZR), so the phase of R against Z in pol is its
+                             ellipticity
 
     Returns:
         Panels: the panels, steering products (None with one component), limits
         and diagnostics; see the Panels fields.
     '''
-    given = dict(kernel=kernel, side=side, method=method, azim=azim, norm=norm, space=space, amap=amap)
+    given = dict(kernel=kernel, side=side, order=order, method=method, azim=azim, norm=norm, space=space, amap=amap)
     for name, opts in CHOICES.items():
         if given[name] not in opts:
             raise ValueError(f'{name}={given[name]} is not one of {", ".join(opts)}')
@@ -243,6 +257,15 @@ def panels(data, pos, dt, t0=None, masters=None, comps=None,
     if wts is not None and np.shape(wts) != (nr,):
         raise ValueError(f'wts must hold one weight for each of the {nr} receivers of data, got shape {np.shape(wts)}')
     t0 = -(nt // 2) * dt if t0 is None else t0
+
+    ## the kernel of each component pair: one for all, or by its count of horizontal components
+    kinds, which, pair = [0], None, None
+    if order == 'tensor':
+        if side != 'sym':
+            raise ValueError(f'order=tensor needs side=sym: the one-sided kernels have order 0 only (side={side})')
+        orders, pair = solve.tensor_orders(comps)
+        kinds        = sorted(set(orders), key=orders.index)
+        which        = np.array([kinds.index(o) for o in orders])
 
     ## azimuth: the basis, the output sectors and the cone of the directional aperture
     azfold = side == 'sym' if azfold is None else bool(azfold)
@@ -300,25 +323,27 @@ def panels(data, pos, dt, t0=None, masters=None, comps=None,
             d[:, :, ib * na + ia] = (g.w[:, None] * spec[:, bins]).T
         if not np.isfinite(d).all():
             raise ValueError(f'master {masters[im]}: the data or weights of its receivers are not finite')
+        d = solve.rotate_pair(d, pair)
 
         ## one operator and one solve per frequency, then the model on the output sectors (fj_reconstruct)
         kcut = kal.min() * amargin if amodel else 0.0
         mo   = np.empty((freq.size, nth, nc, na * na), dtype=complex)
         diag = np.zeros((freq.size, 6))
         for i, om in enumerate(2.0 * np.pi * freq):
-            L = solve.operator(om, g.r, vel, basis, g.w, kernel, side, kcut)
+            L = [solve.operator(om, g.r, vel, basis, g.w, kernel, side, kcut, o) for o in kinds]
+            L = L if which is not None else L[0]
             if method == 'adj':
-                m = solve.adjoint(L, d[i])
+                m = solve.adjoint(L, d[i], which)
             else:
                 try:
-                    m, diag[i] = solve.irls(L, d[i], nc, lam_frac, sig_frac, niter, tol, grp, space)
+                    m, diag[i] = solve.irls(L, d[i], nc, lam_frac, sig_frac, niter, tol, grp, space, which)
                 except np.linalg.LinAlgError as err:
                     raise np.linalg.LinAlgError(
                         f'master {masters[im]}, {freq[i]:.4g} Hz: the Cholesky factorization of the IRLS '
                         f'system failed; raise sig_frac or lam_frac') from err
                 if unitcol:
-                    m = solve.unit_columns(L, m)
-            mo[i] = np.einsum('tb,bck->tck', bout, m.reshape(-1, nc, na * na))
+                    m = solve.unit_columns(L, m, which)
+            mo[i] = np.einsum('tb,bck->tck', bout, solve.rotate_pair(m, pair).reshape(-1, nc, na * na))
 
         ## |m| per component pair, scaled by frequency (col), over all (glob) or not at all
         amp = np.abs(mo)
@@ -364,8 +389,8 @@ def panels(data, pos, dt, t0=None, masters=None, comps=None,
         out = np.stack([r[key] for r in res])
         return out if dtype is None else out.astype(dtype)
 
-    meta = dict(version=__version__, source='sffjdisp v0.4.3', side=side, kernel=kernel, method=method, azim=azim,
-                nharm=int(nharm) if azim == 'joint' else 0, nord=int(nord) if azim == 'fourier' else 0,
+    meta = dict(version=__version__, source='sffjdisp v0.4.3', side=side, kernel=kernel, order=order, method=method,
+                azim=azim, nharm=int(nharm) if azim == 'joint' else 0, nord=int(nord) if azim == 'fourier' else 0,
                 odd=bool(azim == 'joint' and odd), azfold=azfold, ntheta=int(nth),
                 gaz=not (method == 'irls' and group and not gaz), amap=amap, comps=comps, norm=norm,
                 unitcol=bool(unitcol), azimuth_convention='clockwise from north',
