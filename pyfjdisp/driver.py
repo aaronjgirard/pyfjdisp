@@ -341,9 +341,17 @@ def panels(data, pos, dt, t0=None, masters=None, comps=None,
                     raise np.linalg.LinAlgError(
                         f'master {masters[im]}, {freq[i]:.4g} Hz: the Cholesky factorization of the IRLS '
                         f'system failed; raise sig_frac or lam_frac') from err
-                if unitcol:
-                    m = solve.unit_columns(L, m, which)
-            mo[i] = np.einsum('tb,bck->tck', bout, solve.rotate_pair(m, pair).reshape(-1, nc, na * na))
+            if pair is not None:
+                if method == 'adj':
+                    m = m / solve.unit_columns(L, np.ones_like(m), which)
+                m  = solve.rotate_pair(m, pair)
+                w2 = which.copy()
+                w2[list(pair)] = kinds.index(0)
+                if method == 'adj' or unitcol:
+                    m = solve.unit_columns(L, m, w2)
+            elif method != 'adj' and unitcol:
+                m = solve.unit_columns(L, m, which)
+            mo[i] = np.einsum('tb,bck->tck', bout, m.reshape(-1, nc, na * na))
 
         ## |m| per component pair, scaled by frequency (col), over all (glob) or not at all
         amp = np.abs(mo)
