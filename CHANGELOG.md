@@ -1,8 +1,16 @@
 # pyfjdisp changelog
 
-Updated 2026-12-29 18:14 MST
+Updated 2027-01-01 14:06 MST
 
 Newest first.
+
+## Unreleased
+
+- `weights='split'` in `pyfjdisp.panels` (2027-01-01 14:06 MST): one set of
+  IRLS weights per wave type, the pairs of P, Z and R, the TT pair, and the
+  pairs with one T, in place of one set for every pair. With shared weights a
+  strong Rayleigh ridge is reweighted onto the TT panel, and Love onto the
+  sagittal ones. The default, `weights='shared'`, gives the panels of 0.1.0.
 
 ## 0.1.0 (2026-12-29 18:14 MST)
 

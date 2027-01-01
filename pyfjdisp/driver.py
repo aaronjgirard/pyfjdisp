@@ -25,7 +25,7 @@ from . import geometry as geo
 
 CHOICES = dict(kernel=solve.KERNELS, side=solve.SIDES, method=('adj', 'irls'),
                azim=('none', 'sector', 'joint', 'fourier'), norm=('col', 'glob', 'none'),
-               space=('auto', 'model', 'data'), amap=('master', 'array'))
+               space=('auto', 'model', 'data'), amap=('master', 'array'), weights=('shared', 'split'))
 DEFAULT_COMPS = {1: 'Z', 2: 'ZR', 3: 'ZRT', 4: 'PZRT'}
 
 
@@ -151,7 +151,7 @@ def panels(data, pos, dt, t0=None, masters=None, comps=None,
            amodel=False, amargin=1.0, unitcol=True, norm='col', cnorm=0.0,
            rmin=1.0, rmax=0.0, dedup=True, dtol=1.0, wts=None,
            taper=10.0, nfft=0, lobe_frac=0.3, naz=360, amap='master',
-           workers=1, verb=False):
+           workers=1, verb=False, weights='shared'):
     '''
     Tensor frequency-Bessel dispersion panels of every master (ports main of
     Mfjdisp.cu, and fj_reconstruct of the core in one line).
@@ -211,12 +211,18 @@ def panels(data, pos, dt, t0=None, masters=None, comps=None,
                              from every receiver)
         workers     (int)  : masters run on this many threads
         verb        (bool) : print a line per master
+        weights     (str)  : shared (one set of IRLS weights for every component pair) or
+                             split (one set per wave type: the pairs of P, Z and R, the
+                             TT pair, and the pairs with one T, so a ridge of one wave
+                             type is not reweighted onto the panels of the other; the
+                             diagnostics are those of the P, Z, R set)
 
     Returns:
         Panels: the panels, steering products (None with one component), limits
         and diagnostics; see the Panels fields.
     '''
-    given = dict(kernel=kernel, side=side, method=method, azim=azim, norm=norm, space=space, amap=amap)
+    given = dict(kernel=kernel, side=side, method=method, azim=azim, norm=norm, space=space, amap=amap,
+                 weights=weights)
     for name, opts in CHOICES.items():
         if given[name] not in opts:
             raise ValueError(f'{name}={given[name]} is not one of {", ".join(opts)}')
@@ -277,6 +283,11 @@ def panels(data, pos, dt, t0=None, masters=None, comps=None,
     ncn  = min(max(int(np.floor((cnorm - vmin) / dv + 0.5)) + 1, 1), nc) if cnorm > vmin else nc
     grp  = (1 if gaz else 2) if group else 0
 
+    ## component pairs of each set of IRLS weights, by the count of T in the pair
+    nte  = np.array([(comps[ib] + comps[ia]).count('T') for ib, ia in np.ndindex(na, na)])
+    sets = [np.flatnonzero(nte == n) for n in (0, 2, 1)] if weights == 'split' else [np.arange(na * na)]
+    sets = [cols for cols in sets if cols.size]
+
     def maps(g):
         '''Alias and aperture limits of a geometry.'''
         return (geo.alias_limit(g.xy, g.aperture, g.dmin, lobe_frac, naz)[0],
@@ -311,7 +322,15 @@ def panels(data, pos, dt, t0=None, masters=None, comps=None,
                 m = solve.adjoint(L, d[i])
             else:
                 try:
-                    m, diag[i] = solve.irls(L, d[i], nc, lam_frac, sig_frac, niter, tol, grp, space)
+                    if len(sets) == 1:
+                        m, diag[i] = solve.irls(L, d[i], nc, lam_frac, sig_frac, niter, tol, grp, space)
+                    else:
+                        m = np.empty((L.shape[1], na * na), dtype=complex)
+                        for j, cols in enumerate(sets):
+                            m[:, cols], dg = solve.irls(L, d[i][:, cols], nc, lam_frac, sig_frac, niter, tol,
+                                                        grp, space)
+                            if j == 0:
+                                diag[i] = dg
                 except np.linalg.LinAlgError as err:
                     raise np.linalg.LinAlgError(
                         f'master {masters[im]}, {freq[i]:.4g} Hz: the Cholesky factorization of the IRLS '
@@ -368,7 +387,7 @@ def panels(data, pos, dt, t0=None, masters=None, comps=None,
                 nharm=int(nharm) if azim == 'joint' else 0, nord=int(nord) if azim == 'fourier' else 0,
                 odd=bool(azim == 'joint' and odd), azfold=azfold, ntheta=int(nth),
                 gaz=not (method == 'irls' and group and not gaz), amap=amap, comps=comps, norm=norm,
-                unitcol=bool(unitcol), azimuth_convention='clockwise from north',
+                unitcol=bool(unitcol), weights=weights, azimuth_convention='clockwise from north',
                 azimuth_path='master to receiver', azimuth_span=180 if azfold else 360)
     return Panels(vel=vel, freq=freq, theta=np.degrees(thc), az=360.0 * np.arange(naz) / naz, masters=masters,
                   panel=stack('panel', np.float32), ss=stack('ss', np.float32), sl=stack('sl', np.float32),

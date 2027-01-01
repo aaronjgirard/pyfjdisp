@@ -91,7 +91,10 @@ $$\lVert L m - d \rVert^2 + \lambda \sigma^2 \sum_g \ln\!\left(1 + \frac{E_g}{\s
 by iteratively reweighted least squares, starting from damped least squares
 (`niter=0` stops there). $E_g$ is the energy of a group of coefficients: by
 default one group per velocity, shared by every component of the tensor, so
-that the phases between components are kept for the steering.
+that the phases between components are kept for the steering. With
+`weights='split'` the pairs of P, Z and R, the TT pair and the pairs with one
+T each take their own weights, so a strong Rayleigh ridge is not reweighted
+onto the Love panel, nor Love onto the Rayleigh one.
 
 The tensor at each velocity and frequency, $M_{ab}$ in (P, Z, R, T) order,
 gives the steering products: `ss` is the principal singular value of its
@@ -144,7 +147,7 @@ every one.
 |---|---|
 | axes | `fmin=0.05 fmax=4 fstep=1 vmin=200 vmax=4000 dv=10 nfft=0 taper=10` |
 | kernel and lags | `kernel` is `bessel` or `plane`; `side` is `sym`, `causal`, `acausal` or `fold` |
-| solver | `method` is `irls` or `adj`; `niter=16 tol=1e-3 lam_frac=0.5 sig_frac=3 group=True gaz=True space='auto'` |
+| solver | `method` is `irls` or `adj`; `niter=16 tol=1e-3 lam_frac=0.5 sig_frac=3 group=True gaz=True space='auto'`; `weights` is `shared` or `split` |
 | azimuth | `azim` is `none`, `sector`, `joint` or `fourier`; `ntheta=12 nharm=2 nord=3 odd=False azfold=None` |
 | receivers | `rmin=1 rmax=0 dedup=True dtol=1 wts=None` |
 | alias | `amodel=False amargin=1 lobe_frac=0.3 naz=360`; `amap` is `master` or `array` |
