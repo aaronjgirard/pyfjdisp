@@ -663,6 +663,16 @@ def test_love_leaves_the_radial_panel_and_the_fundamental_the_transverse_one(dif
     assert level['tensor'][1] < 0.05 and level['tensor'][1] < 0.7 * level['zero'][1]
 
 
+@pytest.mark.parametrize('method', ['adj', 'irls'])
+def test_rayleigh_alone_leaves_the_transverse_panel_empty(method):
+    ## unit columns go on after the rotation back to RR and TT: before it, 1.3 percent (at most 2.2) stayed on TT
+    syn    = gate0(names=['Sc0'], comps='ZRT', order='tensor')
+    res    = pyfjdisp.panels(syn['data'], syn['pos'], **syn['run'], **DIFF, method=method, order='tensor')
+    jf, jc = on_curve(res, syn['truth'], 'Sc0')
+    rr, tt = res.panel[0, 1, 1, 0], res.panel[0, 2, 2, 0]
+    assert (tt[jf, jc] / rr[jf, jc]).max() < 5e-3
+
+
 def test_tensor_kernels_leave_a_vertical_component_as_it_is(diffuse):
     zz   = diffuse['data'][:1, :1]
     args = dict(diffuse['run'], **dict(DIFF, comps='Z'), method='adj')
