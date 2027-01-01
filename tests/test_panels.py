@@ -357,6 +357,62 @@ def test_meta_describes_the_run(base):
     assert base.meta['azimuth_convention'] == 'clockwise from north'
 
 
+def test_weights_are_shared_by_default(small, base):
+    res = pyfjdisp.panels(small['data'], small['pos'], **small['run'], **SMALL, weights='shared')
+    assert base.meta['weights'] == 'shared' and np.array_equal(res.panel, base.panel)
+    assert np.array_equal(res.ss, base.ss) and np.array_equal(res.ll, base.ll) and np.array_equal(res.diag, base.diag)
+
+
+def keep_pairs(data, comps, letters):
+    '''The tensor with only the pairs of both components in letters, the rest zero.'''
+    idx = [i for i, ch in enumerate(comps) if ch in letters]
+    out = np.zeros_like(data)
+    out[np.ix_(idx, idx)] = data[np.ix_(idx, idx)]
+    return out
+
+
+@pytest.fixture(scope='module')
+def split(small):
+    '''Split weights, and shared weights on the P, Z, R pairs alone and on TT alone.'''
+    go = lambda data, **kw: pyfjdisp.panels(data, small['pos'], **small['run'], **SMALL, norm='none', **kw)
+    return dict(split=go(small['data'], weights='split'), shared=go(small['data']),
+                pzr=go(keep_pairs(small['data'], 'PZRT', 'PZR')), tt=go(keep_pairs(small['data'], 'PZRT', 'T')))
+
+
+def close(a, b):
+    return np.allclose(a, b, rtol=1e-5, atol=1e-5 * np.abs(b).max())
+
+
+def test_split_weights_give_the_rayleigh_product_of_the_pzr_pairs_alone(split):
+    assert close(split['split'].ss, split['pzr'].ss)
+    assert close(split['split'].panel[:, :3, :3], split['pzr'].panel[:, :3, :3])
+    assert close(split['split'].diag, split['pzr'].diag)
+
+
+def test_split_weights_give_the_love_product_of_tt_alone(split):
+    assert close(split['split'].ll, split['tt'].ll)
+    assert close(split['split'].panel[:, 3, 3], split['tt'].panel[:, 3, 3])
+
+
+def test_split_weights_change_the_irls_and_are_recorded(split):
+    assert split['split'].meta['weights'] == 'split' and split['shared'].meta['weights'] == 'shared'
+    assert not close(split['split'].ll, split['shared'].ll) and not close(split['split'].ss, split['shared'].ss)
+    assert split['split'].sl.any()
+
+
+def test_split_weights_leave_the_adjoint_and_damped_least_squares(small):
+    for kw in (dict(method='adj'), dict(niter=0)):
+        one = [pyfjdisp.panels(small['data'], small['pos'], **small['run'], **SMALL, weights=w, **kw)
+               for w in ('shared', 'split')]
+        assert close(one[1].ss, one[0].ss) and close(one[1].ll, one[0].ll)
+
+
+def test_split_weights_without_t_are_the_shared_ones(small):
+    zr  = small['data'][1:3, 1:3]
+    one = [pyfjdisp.panels(zr, small['pos'], **small['run'], **SMALL, comps='ZR', weights=w) for w in ('shared', 'split')]
+    assert np.array_equal(one[1].panel, one[0].panel) and np.array_equal(one[1].ss, one[0].ss)
+
+
 def test_each_panel_column_is_scaled_to_its_maximum_by_default(base):
     assert np.allclose(base.panel.max(axis=(3, 5)), 1.0)
     assert np.allclose(base.ss.max(axis=(1, 3)), 1.0)
@@ -644,6 +700,8 @@ def test_bad_positions_band_and_choices(small):
         pyfjdisp.panels(small['data'], small['pos'], **small['run'], **SMALL, method='music')
     with pytest.raises(ValueError, match='fourier'):
         pyfjdisp.panels(small['data'], small['pos'], **small['run'], **SMALL, azim='fourier')
+    with pytest.raises(ValueError, match='weights'):
+        pyfjdisp.panels(small['data'], small['pos'], **small['run'], **SMALL, weights='love')
 
 
 def test_folding_azimuth_under_a_one_sided_panel_warns(small):
