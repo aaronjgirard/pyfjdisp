@@ -99,6 +99,48 @@ sagittal (P, Z, R) block, `ll` is $\lvert M_{TT} \rvert$, `sl` the rms of the
 cross blocks, `coh` the share of the energy in the principal singular
 component, and `pol` the principal right singular vector.
 
+### A kernel for each component pair (`order='tensor'`)
+
+One kernel for every pair is exact for ZZ only. In a layered medium under
+even illumination, a plane wave of polarization $e$ gives the pair of a master
+and a receiver (Haney et al., 2012)
+
+$$C_{ZZ} = \lvert e_Z \rvert^2 K_0, \qquad C_{RZ} = e_R\, \bar e_Z\, K_1, \qquad
+C_{RR} = \lvert e_R \rvert^2\, \frac{K_0 + K_2}{2} + \lvert e_T \rvert^2\, \frac{K_0 - K_2}{2},$$
+
+and $C_{TT}$ with $e_R$ and $e_T$ exchanged, where $K_n = (-i)^n J_n(kr)$ is
+the average of $\cos n\phi\; e^{-i k r \cos\phi}$ over the azimuth $\phi$ of the
+waves. The order is the count of horizontal components of the pair. Two
+things follow for a panel made with $J_0$ alone. First, $J_1$ is a quarter
+cycle from $J_0$ at every distance, so the ZR and RZ ridges are displaced (by
+several percent of the velocity when the array holds a few wavelengths) and
+the phase between Z and R, the ellipticity, is lost. Second, a Love wave is
+on RR, and a Rayleigh wave on TT, through $(K_0 - K_2)/2 = J_1(kr)/kr$.
+
+With `order='tensor'` each pair is solved with the kernel of its order, and
+RR and TT as the pair $(RR + TT)/\sqrt{2}$, of order 0, and
+$(RR - TT)/\sqrt{2}$, of order 2, whose solutions rotated back the same way
+are $\lvert e_R \rvert^2$ and $\lvert e_T \rvert^2$. The RR panel then holds
+the in-line horizontal part (Rayleigh) and the TT panel the transverse part
+(Love); the IRLS weights are still shared by every pair. For a Rayleigh wave
+$M_{RZ} = \bar M_{ZR}$, so the sagittal block has one singular component and
+the phase of R against Z in `pol` is $\pm 90$ degrees, its sign the sense of
+the ellipse. The limits of the mode are these:
+
+- It is for two-sided records (`side='sym'`). Far from the master the
+  one-sided kernels of every order tend to $H_0^{(2)}$, and nearer they are
+  singular where a correlation is not.
+- ZZ has order 0 either way, so a sagittal product led by ZZ moves little;
+  what changes is the ZR and RZ panels, the polarization and the horizontal
+  panels.
+- The pairs with one T, and RT, vanish under even illumination. They keep the
+  order of their count, the kernel of what a misrotated sensor leaks into
+  them.
+- With R and no T the RR panel takes $(K_0 + K_2)/2$, and a Love wave stays
+  on it.
+- It costs about 1.4 times the default by the adjoint and 2.2 times by the
+  IRLS (three operators and factorizations per frequency in place of one).
+
 With noise, the damped least squares and the IRLS gather incoherent energy at
 the slow end of the velocity grid, wherever `vmin` or the alias model puts
 that end, and the largest value of a column is then not a mode. Read a ridge
@@ -137,13 +179,13 @@ the aperture limit $c = 2 \pi f / (4 k_\mathrm{ap})$.
 
 ## Parameters
 
-Names and defaults are those of `sffjdisp`; `help(pyfjdisp.panels)` describes
-every one.
+Names and defaults are those of `sffjdisp`, but for `order`, which the
+program does not have; `help(pyfjdisp.panels)` describes every one.
 
 | group | parameters (defaults first) |
 |---|---|
 | axes | `fmin=0.05 fmax=4 fstep=1 vmin=200 vmax=4000 dv=10 nfft=0 taper=10` |
-| kernel and lags | `kernel` is `bessel` or `plane`; `side` is `sym`, `causal`, `acausal` or `fold` |
+| kernel and lags | `kernel` is `bessel` or `plane`; `side` is `sym`, `causal`, `acausal` or `fold`; `order` is `zero` or `tensor` |
 | solver | `method` is `irls` or `adj`; `niter=16 tol=1e-3 lam_frac=0.5 sig_frac=3 group=True gaz=True space='auto'` |
 | azimuth | `azim` is `none`, `sector`, `joint` or `fourier`; `ntheta=12 nharm=2 nord=3 odd=False azfold=None` |
 | receivers | `rmin=1 rmax=0 dedup=True dtol=1 wts=None` |
@@ -175,7 +217,7 @@ product. The second column is the output of `sffjdisp` it replaces.
 
 ## Verification
 
-`pytest` runs 269 tests in about a minute.
+`pytest` runs 300 tests in about a minute.
 
 - **Jeff Shragge's gates.** The legs of the bias, steering, space, side,
   anisotropy, alias-model and alias-map gates of the `sffjdisp` verification
@@ -211,6 +253,19 @@ product. The second column is the output of `sffjdisp` it replaces.
   of its velocity at every frequency with the pressure, and at fewer than
   half without it.
 
+- **The kernels of each component pair.** A manufactured record of a diffuse
+  field (`pyfjdisp.synth.tensor(order='tensor')`: a Scholte mode with R over
+  Z of 0.7i, and Love) has ZR even in lag and equal to minus RZ. With 2.5 to
+  10 wavelengths between the master and the farthest receiver, one kernel
+  puts the ZR ridge a median of 8 percent from the true velocity by the
+  adjoint and 6 percent by the IRLS, and reads an ellipticity near zero.
+  `order='tensor'` holds the ZR and RZ ridges and the sagittal product within
+  2 percent, recovers R over Z within 0.05 with its sign (0.7i, and -0.4i
+  for the mode that turns the other way), and under the IRLS takes Love on
+  the RR panel from 7 percent of its TT level to 1 percent. The solver
+  identities are tested as well: one operator given as two is the same
+  problem, and damped least squares of several operators is that of each.
+
 For 144 masters of 143 receivers, nine components, 238 frequencies and 226
 velocities, one thread of an Apple M4 Pro takes about 37 s by the adjoint,
 82 s by damped least squares and 5 minutes by the IRLS at `sig_frac=1
@@ -232,6 +287,8 @@ masters timed, scaled to 144).
 - `geom=` is not returned.
 - A failed Cholesky factorization in the IRLS raises `numpy.linalg.LinAlgError`
   with the master and frequency.
+- `order='tensor'` gives each component pair the kernel of its order (see
+  Method). The default, `order='zero'`, is the program's one kernel.
 
 ## How to cite
 
@@ -253,6 +310,7 @@ versions is https://doi.org/10.5281/zenodo.25774643.
 ## References
 
 - Aki, K. (1957). Space and time spectra of stationary stochastic waves, with special reference to microtremors. *Bulletin of the Earthquake Research Institute*, 35, 415-456.
+- Haney, M. M., Mikesell, T. D., van Wijk, K., and Nakahara, H. (2012). Extension of the spatial autocorrelation (SPAC) method to mixed-component correlations of surface waves. *Geophysical Journal International*, 191(1), 189-206. https://doi.org/10.1111/j.1365-246X.2012.05597.x
 - Sacchi, M. D., and Ulrych, T. J. (1995). High-resolution velocity gathers and offset space reconstruction. *Geophysics*, 60(4), 1169-1177. https://doi.org/10.1190/1.1443845
 - Trad, D., Ulrych, T., and Sacchi, M. (2003). Latest views of the sparse Radon transform. *Geophysics*, 68(1), 386-399. https://doi.org/10.1190/1.1543224
 - Wang, J., Wu, G., and Chen, X. (2019). Frequency-Bessel transform method for effective imaging of higher-mode Rayleigh dispersion curves from ambient seismic noise data. *Journal of Geophysical Research: Solid Earth*, 124(4), 3708-3723. https://doi.org/10.1029/2018JB016595
